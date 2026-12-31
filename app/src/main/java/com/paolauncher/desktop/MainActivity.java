@@ -2,236 +2,498 @@ package com.paolauncher.desktop;
 
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.content.Intent;
+import android.content.pm.ResolveInfo;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.FrameLayout;
-import android.widget.LinearLayout;
-import android.widget.TextView;
-import android.widget.Toast;
+import android.widget.*;
 import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.Locale;
+import java.util.*;
 
 public class MainActivity extends Activity {
 
-    FrameLayout desktop;
-    LinearLayout taskbar;
+    FrameLayout root, desktop, overlays;
+    LinearLayout taskbar, taskButtons;
+    TextView clock, workspaceText;
+    Handler handler = new Handler();
     int workspace = 1;
-    TextView workspaceLabel;
-    int blue = Color.rgb(25, 90, 160);
+    int nextWindow = 0;
+    boolean menuOpen = false;
+    boolean panelOpen = false;
+
+    ArrayList<WindowItem> windows = new ArrayList<>();
+    ArrayList<ResolveInfo> apps = new ArrayList<>();
+
+    class WindowItem {
+        View view;
+        int workspace;
+        TextView button;
+    }
+
+    Runnable clockTask = new Runnable() {
+        @Override public void run() {
+            if (clock != null) {
+                String t = new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date());
+                String d = new SimpleDateFormat("EEE, dd/MM", Locale.getDefault()).format(new Date());
+                clock.setText(t + "\n" + d);
+            }
+            handler.postDelayed(this, 1000);
+        }
+    };
 
     @Override
-    protected void onCreate(Bundle b) {
-        super.onCreate(b);
+    protected void onCreate(Bundle state) {
+        super.onCreate(state);
 
-        getWindow().setStatusBarColor(Color.rgb(10,25,50));
-        getWindow().setNavigationBarColor(Color.rgb(10,25,50));
+        getWindow().setStatusBarColor(Color.rgb(9,17,32));
+        getWindow().setNavigationBarColor(Color.rgb(9,17,32));
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
+        loadApps();
+
+        root = new FrameLayout(this);
+        root.setBackgroundColor(Color.rgb(8,17,35));
 
         desktop = new FrameLayout(this);
-
         GradientDrawable wallpaper = new GradientDrawable(
             GradientDrawable.Orientation.TL_BR,
             new int[]{
-                Color.rgb(15,45,90),
-                Color.rgb(30,110,180),
-                Color.rgb(5,15,40)
+                Color.rgb(8,24,58),
+                Color.rgb(15,85,150),
+                Color.rgb(30,35,105),
+                Color.rgb(5,12,30)
             }
         );
         desktop.setBackground(wallpaper);
+        root.addView(desktop, new FrameLayout.LayoutParams(-1,-1));
 
-        root.addView(desktop,
-            new LinearLayout.LayoutParams(-1,0,1));
+        createDesktopShortcuts();
+        createTopBar();
+        createTaskbar();
 
-        taskbar = new LinearLayout(this);
-        taskbar.setGravity(Gravity.CENTER_VERTICAL);
-        taskbar.setPadding(8,5,8,5);
-        taskbar.setBackgroundColor(Color.rgb(10,20,40));
-
-        TextView start = button("⊞",32);
-        taskbar.addView(start,new LinearLayout.LayoutParams(48,45));
-
-        start.setOnClickListener(v -> showStartMenu());
-
-        workspaceLabel = button("Área 1",13);
-        taskbar.addView(workspaceLabel);
-
-        workspaceLabel.setOnClickListener(v -> switchWorkspace());
-
-        TextView add = button("+ Janela",13);
-        taskbar.addView(add);
-        add.setOnClickListener(v -> createWindow("Nova janela"));
-
-        root.addView(taskbar,
-            new LinearLayout.LayoutParams(-1,58));
+        overlays = new FrameLayout(this);
+        root.addView(overlays, new FrameLayout.LayoutParams(-1,-1));
 
         setContentView(root);
-
-        createWindow("Bem-vindo ao PÃO LAUNCHER");
+        handler.post(clockTask);
     }
 
-    TextView button(String value,int size) {
+    void loadApps() {
+        Intent intent = new Intent(Intent.ACTION_MAIN);
+        intent.addCategory(Intent.CATEGORY_LAUNCHER);
+        apps = new ArrayList<>(getPackageManager().queryIntentActivities(intent,0));
+        Collections.sort(apps,(a,b) ->
+            a.loadLabel(getPackageManager()).toString().compareToIgnoreCase(
+                b.loadLabel(getPackageManager()).toString()));
+    }
+
+    GradientDrawable shape(int color,int radius) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radius));
+        return d;
+    }
+
+    int dp(int n) {
+        return (int)(n * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    TextView label(String value,int size,int color) {
         TextView t = new TextView(this);
         t.setText(value);
         t.setTextSize(size);
-        t.setTextColor(Color.WHITE);
+        t.setTextColor(color);
         t.setGravity(Gravity.CENTER);
         return t;
     }
 
-    void createWindow(String name) {
-        LinearLayout window = new LinearLayout(this);
-        window.setOrientation(LinearLayout.VERTICAL);
-        window.setBackground(round(Color.rgb(35,45,65),15));
-        window.setElevation(15);
+    TextView actionButton(String value) {
+        TextView t = label(value,14,Color.WHITE);
+        t.setPadding(dp(12),dp(8),dp(12),dp(8));
+        t.setBackground(shape(Color.rgb(40,65,100),12));
+        return t;
+    }
 
-        LinearLayout header = new LinearLayout(this);
-        header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(8,4,8,4);
-        header.setBackground(round(blue,12));
+    void createTopBar() {
+        LinearLayout top = new LinearLayout(this);
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(12),dp(5),dp(12),dp(5));
+        top.setBackgroundColor(Color.argb(190,8,18,38));
 
-        TextView title = button(name,14);
+        TextView brand = label("🍞 PÃO DESKTOP",15,Color.WHITE);
+        brand.setTypeface(null,Typeface.BOLD);
+        top.addView(brand);
+
+        View space = new View(this);
+        top.addView(space,new LinearLayout.LayoutParams(0,1,1));
+
+        TextView quick = actionButton("⚙  Rápido");
+        top.addView(quick);
+        quick.setOnClickListener(v -> toggleQuickPanel());
+
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+            -1,dp(48),Gravity.TOP);
+        desktop.addView(top,p);
+    }
+
+    void createDesktopShortcuts() {
+        LinearLayout icons = new LinearLayout(this);
+        icons.setOrientation(LinearLayout.VERTICAL);
+        icons.setPadding(dp(10),dp(62),dp(8),dp(10));
+
+        addSystemShortcut(icons,"📁","Arquivos", "com.google.android.documentsui");
+        addSystemShortcut(icons,"⚙️","Configurações","com.android.settings");
+        addSystemShortcut(icons,"🌐","Chrome","com.android.chrome");
+        addSystemShortcut(icons,"🎮","Roblox","com.roblox.client");
+
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+            dp(100),-1,Gravity.TOP | Gravity.LEFT);
+        desktop.addView(icons,p);
+    }
+
+    void addSystemShortcut(LinearLayout parent,String emoji,String name,String pkg) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        item.setPadding(dp(4),dp(7),dp(4),dp(7));
+
+        TextView icon = label(emoji,30,Color.WHITE);
+        item.addView(icon);
+
+        TextView title = label(name,12,Color.WHITE);
+        item.addView(title);
+
+        parent.addView(item,new LinearLayout.LayoutParams(-1,dp(85)));
+        item.setOnClickListener(v -> openPackage(pkg));
+    }
+
+    void createTaskbar() {
+        taskbar = new LinearLayout(this);
+        taskbar.setGravity(Gravity.CENTER_VERTICAL);
+        taskbar.setPadding(dp(7),dp(5),dp(7),dp(5));
+        taskbar.setBackgroundColor(Color.rgb(8,15,29));
+
+        TextView start = label("⊞",29,Color.WHITE);
+        start.setBackground(shape(Color.rgb(25,85,155),13));
+        taskbar.addView(start,new LinearLayout.LayoutParams(dp(48),dp(45)));
+        start.setOnClickListener(v -> toggleStart());
+
+        TextView one = actionButton("1");
+        taskbar.addView(one);
+        one.setOnClickListener(v -> switchWorkspace(1));
+
+        TextView two = actionButton("2");
+        taskbar.addView(two);
+        two.setOnClickListener(v -> switchWorkspace(2));
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setHorizontalScrollBarEnabled(false);
+        taskButtons = new LinearLayout(this);
+        taskButtons.setGravity(Gravity.CENTER_VERTICAL);
+        scroll.addView(taskButtons);
+        taskbar.addView(scroll,new LinearLayout.LayoutParams(0,dp(48),1));
+
+        clock = label("",11,Color.WHITE);
+        taskbar.addView(clock,new LinearLayout.LayoutParams(dp(70),dp(45)));
+
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+            -1,dp(58),Gravity.BOTTOM);
+        root.addView(taskbar,p);
+    }
+
+    void toggleStart() {
+        if (menuOpen) {
+            overlays.removeAllViews();
+            menuOpen = false;
+        } else {
+            showStartMenu();
+        }
+    }
+
+    void showStartMenu() {
+        overlays.removeAllViews();
+        menuOpen = true;
+
+        LinearLayout menu = new LinearLayout(this);
+        menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setPadding(dp(15),dp(15),dp(15),dp(15));
+        menu.setBackground(shape(Color.rgb(19,30,52),20));
+        menu.setElevation(dp(20));
+
+        TextView title = label("PÃO LAUNCHER",22,Color.WHITE);
+        title.setTypeface(null,Typeface.BOLD);
+        menu.addView(title);
+
+        TextView subtitle = label("Aplicativos instalados",13,Color.LTGRAY);
+        menu.addView(subtitle);
+
+        EditText search = new EditText(this);
+        search.setSingleLine(true);
+        search.setTextColor(Color.WHITE);
+        search.setHintTextColor(Color.LTGRAY);
+        search.setHint("Pesquisar aplicativo...");
+        search.setBackground(shape(Color.rgb(40,55,78),12));
+        menu.addView(search);
+
+        ScrollView listScroll = new ScrollView(this);
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        listScroll.addView(list);
+        menu.addView(listScroll,new LinearLayout.LayoutParams(-1,0,1));
+
+        addStartItem(list,"🖥  Meu computador",() -> createWindow("Meu computador"));
+        addStartItem(list,"🎨  Personalização",() -> showSettings());
+        addStartItem(list,"⚙  Configurações Android",() -> openPackage("com.android.settings"));
+
+        for (ResolveInfo app : apps) addAppItem(list,app);
+
+        search.addTextChangedListener(new android.text.TextWatcher() {
+            public void beforeTextChanged(CharSequence s,int st,int c,int a) {}
+            public void onTextChanged(CharSequence s,int st,int before,int count) {
+                String q=s.toString().toLowerCase(Locale.ROOT);
+                for(int i=3;i<list.getChildCount();i++) {
+                    View v=list.getChildAt(i);
+                    Object tag=v.getTag();
+                    if(tag instanceof String)
+                        v.setVisibility(((String)tag).toLowerCase(Locale.ROOT).contains(q)
+                            ? View.VISIBLE:View.GONE);
+                }
+            }
+            public void afterTextChanged(android.text.Editable e) {}
+        });
+
+        FrameLayout.LayoutParams p = new FrameLayout.LayoutParams(
+            dp(310),dp(440),Gravity.BOTTOM | Gravity.LEFT);
+        p.leftMargin=dp(8);
+        p.bottomMargin=dp(66);
+        overlays.addView(menu,p);
+    }
+
+    void addStartItem(LinearLayout list,String name,Runnable action) {
+        TextView t=label(name,14,Color.WHITE);
+        t.setGravity(Gravity.CENTER_VERTICAL);
+        t.setPadding(dp(10),dp(12),dp(10),dp(12));
+        list.addView(t);
+        t.setOnClickListener(v -> {
+            overlays.removeAllViews();
+            menuOpen=false;
+            action.run();
+        });
+    }
+
+    void addAppItem(LinearLayout list,ResolveInfo app) {
+        String name=app.loadLabel(getPackageManager()).toString();
+        LinearLayout row=new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(8),dp(7),dp(8),dp(7));
+
+        ImageView icon=new ImageView(this);
+        try { icon.setImageDrawable(app.loadIcon(getPackageManager())); }
+        catch(Exception ignored) {}
+        row.addView(icon,new LinearLayout.LayoutParams(dp(32),dp(32)));
+
+        TextView title=label(name,14,Color.WHITE);
         title.setGravity(Gravity.CENTER_VERTICAL);
-        header.addView(title,
-            new LinearLayout.LayoutParams(0,42,1));
+        title.setPadding(dp(12),0,0,0);
+        row.addView(title,new LinearLayout.LayoutParams(0,dp(40),1));
+        row.setTag(name);
+        list.addView(row);
+        row.setOnClickListener(v -> {
+            overlays.removeAllViews();
+            menuOpen=false;
+            openResolveInfo(app);
+        });
+    }
 
-        TextView minimize = button("—",20);
-        header.addView(minimize,new LinearLayout.LayoutParams(38,42));
+    void openResolveInfo(ResolveInfo app) {
+        Intent i=new Intent(Intent.ACTION_MAIN);
+        i.addCategory(Intent.CATEGORY_LAUNCHER);
+        i.setClassName(app.activityInfo.packageName,app.activityInfo.name);
+        try { startActivity(i); }
+        catch(Exception e) { toast("Não foi possível abrir o aplicativo."); }
+    }
 
-        TextView close = button("✕",17);
-        header.addView(close,new LinearLayout.LayoutParams(38,42));
+    void openPackage(String pkg) {
+        try {
+            Intent i=getPackageManager().getLaunchIntentForPackage(pkg);
+            if(i!=null) startActivity(i);
+            else toast("Aplicativo não encontrado.");
+        } catch(Exception e) { toast("Erro ao abrir aplicativo."); }
+    }
 
-        window.addView(header);
+    void toggleQuickPanel() {
+        if(panelOpen) {
+            overlays.removeAllViews();
+            panelOpen=false;
+            return;
+        }
 
-        TextView content = button(
-            "PÃO LAUNCHER\n\nSua janela está funcionando!\n\nÁrea de trabalho "+workspace,
-            17
-        );
-        content.setPadding(15,25,15,25);
-        window.addView(content,
-            new LinearLayout.LayoutParams(-1,150));
+        overlays.removeAllViews();
+        panelOpen=true;
 
-        FrameLayout.LayoutParams params =
-            new FrameLayout.LayoutParams(280,-2);
+        LinearLayout panel=new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(15),dp(15),dp(15),dp(15));
+        panel.setBackground(shape(Color.rgb(20,32,55),18));
+        panel.setElevation(dp(20));
 
-        params.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-        params.topMargin = 60 + desktop.getChildCount()*25;
+        TextView title=label("PAINEL RÁPIDO",18,Color.WHITE);
+        panel.addView(title);
 
-        desktop.addView(window,params);
+        addStartItem(panel,"⚙ Configurações",() -> {
+            panelOpen=false;
+            showSettings();
+        });
+        addStartItem(panel,"🎨 Personalização",() -> {
+            panelOpen=false;
+            showSettings();
+        });
+        addStartItem(panel,"🖥 Nova janela",() -> {
+            panelOpen=false;
+            createWindow("Nova janela");
+        });
+        addStartItem(panel,"✕ Fechar painel",() -> {
+            overlays.removeAllViews();
+            panelOpen=false;
+        });
 
-        close.setOnClickListener(v -> desktop.removeView(window));
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(
+            dp(250),-2,Gravity.TOP|Gravity.RIGHT);
+        p.topMargin=dp(55);
+        p.rightMargin=dp(8);
+        overlays.addView(panel,p);
+    }
 
-        minimize.setOnClickListener(v -> window.setVisibility(View.GONE));
+    void showSettings() {
+        createWindow("Personalização");
+        WindowItem item=windows.get(windows.size()-1);
+        LinearLayout body=(LinearLayout)((LinearLayout)item.view).getChildAt(1);
+        body.removeAllViews();
 
-        window.setOnClickListener(v -> window.bringToFront());
+        addSetting(body,"Azul escuro",new int[]{
+            Color.rgb(8,24,58),Color.rgb(15,85,150),Color.rgb(30,35,105)});
+        addSetting(body,"Roxo",new int[]{
+            Color.rgb(35,10,65),Color.rgb(100,40,150),Color.rgb(15,10,35)});
+        addSetting(body,"Verde",new int[]{
+            Color.rgb(5,45,35),Color.rgb(15,120,90),Color.rgb(5,20,25)});
+    }
 
-        header.setOnTouchListener(new View.OnTouchListener() {
-            float startX,startY;
-            int originalX,originalY;
+    void addSetting(LinearLayout body,String name,int[] colors) {
+        TextView t=actionButton("Papel de parede: "+name);
+        body.addView(t);
+        t.setOnClickListener(v -> {
+            GradientDrawable bg=new GradientDrawable(
+                GradientDrawable.Orientation.TL_BR,colors);
+            desktop.setBackground(bg);
+        });
+    }
 
-            public boolean onTouch(View v,MotionEvent event) {
-                FrameLayout.LayoutParams p =
-                    (FrameLayout.LayoutParams)window.getLayoutParams();
+    void createWindow(String name) {
+        LinearLayout win=new LinearLayout(this);
+        win.setOrientation(LinearLayout.VERTICAL);
+        win.setBackground(shape(Color.rgb(25,36,57),16));
+        win.setElevation(dp(18));
 
-                if(event.getAction()==MotionEvent.ACTION_DOWN) {
-                    startX=event.getRawX();
-                    startY=event.getRawY();
-                    originalX=p.leftMargin;
-                    originalY=p.topMargin;
-                    window.bringToFront();
+        LinearLayout bar=new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8),0,dp(5),0);
+        bar.setBackground(shape(Color.rgb(25,75,130),14));
+
+        TextView title=label(name,14,Color.WHITE);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        title.setTypeface(null,Typeface.BOLD);
+        bar.addView(title,new LinearLayout.LayoutParams(0,dp(43),1));
+
+        TextView min=label("—",20,Color.WHITE);
+        bar.addView(min,new LinearLayout.LayoutParams(dp(38),dp(43)));
+
+        TextView close=label("✕",16,Color.WHITE);
+        bar.addView(close,new LinearLayout.LayoutParams(dp(38),dp(43)));
+
+        win.addView(bar);
+
+        LinearLayout body=new LinearLayout(this);
+        body.setOrientation(LinearLayout.VERTICAL);
+        body.setPadding(dp(12),dp(12),dp(12),dp(12));
+
+        TextView content=label("Bem-vindo ao PÃO LAUNCHER",16,Color.WHITE);
+        body.addView(content);
+        win.addView(body,new LinearLayout.LayoutParams(-1,dp(175)));
+
+        int offset=dp(45+(nextWindow%5)*22);
+        FrameLayout.LayoutParams p=new FrameLayout.LayoutParams(
+            dp(300),-2,Gravity.TOP|Gravity.LEFT);
+        p.leftMargin=offset;
+        p.topMargin=dp(85)+offset;
+
+        desktop.addView(win,p);
+
+        WindowItem item=new WindowItem();
+        item.view=win;
+        item.workspace=workspace;
+        item.button=actionButton(name.length()>9?name.substring(0,9):name);
+        windows.add(item);
+        taskButtons.addView(item.button);
+
+        item.button.setOnClickListener(v -> {
+            if(win.getVisibility()==View.VISIBLE) win.setVisibility(View.GONE);
+            else {
+                win.setVisibility(View.VISIBLE);
+                win.bringToFront();
+            }
+        });
+
+        min.setOnClickListener(v -> win.setVisibility(View.GONE));
+        close.setOnClickListener(v -> {
+            desktop.removeView(win);
+            taskButtons.removeView(item.button);
+            windows.remove(item);
+        });
+
+        win.setOnClickListener(v -> win.bringToFront());
+
+        bar.setOnTouchListener(new View.OnTouchListener() {
+            float sx,sy;
+            int ox,oy;
+            public boolean onTouch(View v,MotionEvent e) {
+                FrameLayout.LayoutParams lp=(FrameLayout.LayoutParams)win.getLayoutParams();
+                if(e.getAction()==MotionEvent.ACTION_DOWN) {
+                    sx=e.getRawX(); sy=e.getRawY();
+                    ox=lp.leftMargin; oy=lp.topMargin;
+                    win.bringToFront();
                     return true;
                 }
-
-                if(event.getAction()==MotionEvent.ACTION_MOVE) {
-                    p.gravity=Gravity.TOP|Gravity.LEFT;
-                    p.leftMargin=originalX+(int)(event.getRawX()-startX);
-                    p.topMargin=originalY+(int)(event.getRawY()-startY);
-                    window.setLayoutParams(p);
+                if(e.getAction()==MotionEvent.ACTION_MOVE) {
+                    lp.leftMargin=ox+(int)(e.getRawX()-sx);
+                    lp.topMargin=oy+(int)(e.getRawY()-sy);
+                    win.setLayoutParams(lp);
                     return true;
                 }
                 return true;
             }
         });
+
+        nextWindow++;
     }
 
-    void showStartMenu() {
-        LinearLayout menu = new LinearLayout(this);
-        menu.setOrientation(LinearLayout.VERTICAL);
-        menu.setPadding(15,15,15,15);
-        menu.setBackground(round(Color.rgb(20,30,50),15));
-
-        TextView title = button("PÃO LAUNCHER",20);
-        menu.addView(title);
-
-        addMenu(menu,"Nova janela",() -> createWindow("Aplicativo"));
-
-        addMenu(menu,"Google Chrome",() -> openApp("com.android.chrome"));
-
-        addMenu(menu,"Roblox",() -> openApp("com.roblox.client"));
-
-        addMenu(menu,"Configurações",() -> openApp("com.android.settings"));
-
-        FrameLayout.LayoutParams p =
-            new FrameLayout.LayoutParams(240,-2,
-                Gravity.BOTTOM|Gravity.LEFT);
-        p.bottomMargin=10;
-        p.leftMargin=10;
-
-        desktop.addView(menu,p);
+    void switchWorkspace(int target) {
+        workspace=target;
+        for(WindowItem w:windows)
+            w.view.setVisibility(w.workspace==workspace?View.VISIBLE:View.GONE);
+        toast("Área de trabalho "+workspace);
     }
 
-    void addMenu(LinearLayout menu,String name,Runnable action) {
-        TextView item=button(name,16);
-        item.setPadding(10,15,10,15);
-        menu.addView(item);
-        item.setOnClickListener(v -> {
-            desktop.removeView(menu);
-            action.run();
-        });
-    }
-
-    void switchWorkspace() {
-        workspace = workspace==1 ? 2 : 1;
-        workspaceLabel.setText("Área "+workspace);
-        desktop.removeAllViews();
-
-        Toast.makeText(this,
-            "Área de trabalho "+workspace,
-            Toast.LENGTH_SHORT).show();
-
-        createWindow("Área de trabalho "+workspace);
-    }
-
-    void openApp(String pkg) {
-        try {
-            android.content.Intent i =
-                getPackageManager().getLaunchIntentForPackage(pkg);
-
-            if(i!=null) startActivity(i);
-            else Toast.makeText(this,
-                "Aplicativo não encontrado",
-                Toast.LENGTH_SHORT).show();
-        } catch(Exception e) {
-            Toast.makeText(this,"Erro ao abrir aplicativo",
-                Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    GradientDrawable round(int color,int radius) {
-        GradientDrawable d=new GradientDrawable();
-        d.setColor(color);
-        d.setCornerRadius(radius);
-        return d;
+    void toast(String message) {
+        Toast.makeText(this,message,Toast.LENGTH_SHORT).show();
     }
 
     @Override
-    public void onBackPressed() {
-        super.onBackPressed();
+    protected void onDestroy() {
+        handler.removeCallbacks(clockTask);
+        super.onDestroy();
     }
 }
