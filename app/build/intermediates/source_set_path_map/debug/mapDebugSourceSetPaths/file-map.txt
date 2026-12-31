@@ -1,0 +1,7 @@
+com.paolauncher.desktop.app-pngs-0 /data/data/com.termux/files/home/PAO-LAUNCHER/app/build/generated/res/pngs/debug
+com.paolauncher.desktop.app-resValues-1 /data/data/com.termux/files/home/PAO-LAUNCHER/app/build/generated/res/resValues/debug
+com.paolauncher.desktop.app-packageDebugResources-2 /data/data/com.termux/files/home/PAO-LAUNCHER/app/build/intermediates/incremental/debug/packageDebugResources/merged.dir
+com.paolauncher.desktop.app-packageDebugResources-3 /data/data/com.termux/files/home/PAO-LAUNCHER/app/build/intermediates/incremental/debug/packageDebugResources/stripped.dir
+com.paolauncher.desktop.app-debug-4 /data/data/com.termux/files/home/PAO-LAUNCHER/app/build/intermediates/merged_res/debug/mergeDebugResources
+com.paolauncher.desktop.app-debug-5 /data/data/com.termux/files/home/PAO-LAUNCHER/app/src/debug/res
+com.paolauncher.desktop.app-main-6 /data/data/com.termux/files/home/PAO-LAUNCHER/app/src/main/res
